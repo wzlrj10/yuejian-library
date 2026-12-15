@@ -1,0 +1,8 @@
+spring:
+  datasource:
+    url: ${LIBRARY_DB_URL:jdbc:postgresql://localhost:5432/campus_library}
+    username: ${LIBRARY_DB_USER:campus_library}
+    password: ${LIBRARY_DB_PASSWORD}
+
+library:
+  registration-enabled: false

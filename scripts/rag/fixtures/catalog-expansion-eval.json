@@ -1,0 +1,18 @@
+[
+  {"id":"java-gc","category":5,"query":"写过 Java，想进阶读懂垃圾回收日志，定位堆内存和停顿问题","expected":["Java Performance","深入理解Java虚拟机"]},
+  {"id":"java-tests","category":5,"query":"想给 Java 后端补单元测试，学习 JUnit 参数化用例和 Mockito 测试替身","expected":["JUnit in Action"]},
+  {"id":"python-types","category":5,"query":"我已经会写 Python，想用类型注解和静态检查减少重构时的错误","expected":["Robust Python","Effective Python"]},
+  {"id":"cpp-move","category":5,"query":"学过 C++，想理解智能指针、右值引用和移动语义，减少不必要的拷贝","expected":["Effective Modern C++","C++ Primer"]},
+  {"id":"db-index","category":5,"query":"已经会写 SQL，想看懂查询执行计划，知道复合索引怎么选","expected":["SQL Performance Explained","High Performance MySQL"]},
+  {"id":"observability","category":5,"query":"微服务的慢请求不知道卡在哪一段，想学怎么用分布式追踪排查","expected":["Observability Engineering"]},
+  {"id":"llm-internals","category":5,"query":"会用 Python，想用 PyTorch 自己实现 GPT 的注意力和预训练循环","expected":["Build a Large Language Model (From Scratch)"]},
+  {"id":"broad-java","category":5,"query":"我想学习进阶的 Java 知识","expected":["Java Performance","Java Generics and Collections","Java Concurrency in Practice","Effective Java","Modern Java in Action","深入理解Java虚拟机"],"rejected":["Spring Start Here","Spring Boot in Practice","Head First Java","Java核心技术 卷 I：基础知识"]},
+  {"id":"design","category":1,"query":"我做的海报版面很乱，想学排版里的对齐、对比和字体搭配","expected":["写给大家看的设计书"],"rejected":["摄影构图学"]},
+  {"id":"science","category":3,"query":"想了解人类活动如何导致物种消失和生物多样性下降","expected":["The Sixth Extinction","寂静的春天"]},
+  {"id":"history","category":4,"query":"想通过真实档案里的赋税纠纷了解明代的地方治理","expected":["显微镜下的大明"]},
+  {"id":"cooking","category":9,"query":"想从家庭厨房实验理解火候、传热和乳化酱汁","expected":["The Food Lab","食物与厨艺","盐、脂、酸、热"]},
+  {"id":"education","category":10,"query":"实习老师想练课堂提问和反馈，检查每个学生是不是真的懂了","expected":["Teach Like a Champion"]},
+  {"id":"spring-intro","category":5,"query":"我会 Java 但刚接触 Spring，想学 Bean 和依赖注入","expected":["Spring Start Here","Spring Boot in Practice"]},
+  {"id":"photo-control","category":1,"query":"想学习摄影构图，怎么在取景时安排主体和画面边缘","expected":["摄影构图学"]},
+  {"id":"missing","category":5,"query":"只找《Windows 11 官方纸质认证手册》，不接受替代","expected":[]}
+]

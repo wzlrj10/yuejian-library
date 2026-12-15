@@ -1,0 +1,12 @@
+spring:
+  config:
+    activate:
+      on-profile: '!postgres & !mysql'
+  datasource:
+    url: jdbc:h2:file:./data/campus-library-demo;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE
+    username: sa
+    password:
+
+library:
+  registration-enabled: true
+  admin-password: LibraryDemo2026!

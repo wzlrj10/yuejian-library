@@ -1,0 +1,17 @@
+/.backup/
+/backend/target/
+/data/
+*.iml
+.idea/
+.env
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.env.local
+/frontend/.env.*.local
+
+# Local configuration, generated reports and editor metadata
+/.claude/
+/.vscode/
+*.docx
+.env.*
+!.env.example

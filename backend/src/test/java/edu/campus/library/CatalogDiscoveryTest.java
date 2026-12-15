@@ -1,0 +1,175 @@
+package edu.campus.library;
+
+import static edu.campus.library.QwenEmbeddingClient.TextType.QUERY;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class CatalogDiscoveryTest {
+    @Test
+    void separatesOpenThemesFromSpecificRequestsAndUnclearSymptoms() {
+        assertThat(CatalogDiscovery.intent("我想学习进阶的Java知识").topic()).isEqualTo("java");
+        assertThat(CatalogDiscovery.intent("想了解摄影").topic()).isEqualTo("摄影");
+        assertThat(CatalogDiscovery.intent("想了解中国历史有哪些方向").topic()).isEqualTo("中国历史");
+        assertThat(CatalogDiscovery.intent("唐代科举").topic()).isNull();
+        assertThat(CatalogDiscovery.intent("想读一本入门的中国通史").topic()).isNull();
+        assertThat(CatalogDiscovery.intent("想学运动摄影怎么把人拍清楚").topic()).isNull();
+        assertThat(CatalogDiscovery.intent("课程项目在我的电脑能跑，换台机器就不行").clarify()).isTrue();
+        assertThat(CatalogDiscovery.intent("给我推荐几本书").clarify()).isTrue();
+    }
+
+    @Test
+    void anUnlistedTopicDiscoversRelatedBooksAndClicksRequireCatalogEvidence() {
+        String question = "想了解冷原子相关的知识";
+        var topic = CatalogDiscovery.intent(question);
+        assertThat(topic.topic()).isEqualTo("冷原子");
+        var anchor = book(1, "冷原子实验", "光学研究。", "激光冷却；实验装置", 1, new float[]{0.47f, 0.883f, 0});
+        var related = book(2, "囚禁单离子", "用激光冷却控制带电粒子，介绍实验装置。", "离子阱；真空系统", 1, new float[]{0.42f, 0.38f, 0.824f});
+        var other = book(3, "量子测量", "用激光冷却研究量子现象，设计实验装置。", "光钟测量；相位估计", 1, new float[]{0.40f, 0.4f, -0.824f});
+        var unrelated = book(4, "其他书", "不讲离子阱。", "其他内容", 2, new float[]{0.4f, 0, 0.92f});
+        var books = List.of(anchor, related, other, unrelated);
+        var vector = new float[]{1, 0, 0};
+        var result = CatalogDiscovery.search(question, topic, vector, null, List.of(), books, null, null, 0.45);
+        assertThat(result).extracting(m -> m.book().bookId()).containsExactly(1L, 2L, 3L);
+        assertThat(CatalogDiscovery.focusedMatches("离子阱", vector, books, 2L)).extracting(m -> m.book().bookId())
+                .containsExactly(2L);
+    }
+
+    @Test
+    void nearbyBooksNeedEvidenceOfTheOriginalSubjectBeforeSuggestingTheirChapters() {
+        String query = "想了解湿地生态";
+        var intent = CatalogDiscovery.intent(query);
+        var vector = new float[]{1, 0};
+        var main = book(1, "湿地生态", "解释水文周期和栖息地保护。", "水文周期；栖息地保护", 0.52f);
+        var related = book(2, "候鸟的栖息地", "讨论水文周期怎样影响迁徙。", "栖息地修复；生物多样性", 0.43f, 2);
+        var adjacent = book(3, "观鸟摄影", "讲解拍鸟的对焦与曝光。适合对湿地生态感兴趣的读者。",
+                "拍摄构图；栖息地修复", 0.48f);
+        var books = List.of(main, adjacent, related);
+        var baseline = BookRecommendations.rank(vector, books, 0.45);
+        var planner = mock(RecommendationQueryPlanner.class);
+        when(planner.explore(eq(query), anyList())).thenReturn(List.of());
+
+        for (var mode : new RecommendationQueryPlanner[]{null, planner}) {
+            var result = CatalogDiscovery.search(query, intent, vector, null, baseline, books, mode, null, 0.45);
+            assertThat(result).extracting(m -> m.book().title()).containsExactly("湿地生态", "候鸟的栖息地");
+        }
+        verify(planner).explore(query, List.of("水文周期", "栖息地保护", "栖息地修复", "生物多样性"));
+        var scoped = CatalogDiscovery.focusedScope(intent, vector, null, books, 0.45);
+        assertThat(CatalogDiscovery.focusedMatches("栖息地修复", vector, scoped, 2L))
+                .extracting(m -> m.book().title()).containsExactly("候鸟的栖息地");
+    }
+
+    @Test
+    void independentlySupportedDirectionsRecoverBooksBelowTheOriginalThreshold() {
+        var planner = mock(RecommendationQueryPlanner.class);
+        var client = mock(QwenEmbeddingClient.class);
+        String query = "想了解摄影有哪些方向";
+        String q1 = "想练习摄影中的取景和画面平衡";
+        String q2 = "想读摄影伦理与公共影像的文化批评";
+        String q3 = "想用摄影记录我的软件部署";
+        when(planner.explore(eq(query), anyList())).thenReturn(List.of(
+                new RecommendationQueryPlanner.Direction("构图", q1, List.of("取景", "画面平衡")),
+                new RecommendationQueryPlanner.Direction("观看伦理", q2, List.of("观看伦理", "文化批评")),
+                new RecommendationQueryPlanner.Direction("容器部署", q3, List.of("容器部署", "运行环境"))));
+        when(client.embed(List.of(q1, q2, q3), QUERY)).thenReturn(List.of(
+                new float[]{1, 0}, new float[]{1, 0}, new float[]{1, 0}));
+        var composition = book(1, "摄影构图", "从主体进入。", "取景；画面平衡", 0.1f);
+        var criticism = book(2, "论摄影", "视觉文化批评。", "观看伦理", 1, new float[]{0.2f, -0.98f});
+        var vague = book(3, "画画课", "画面平衡。", "线条", 0.38f);
+        var deployment = book(4, "容器部署", "统一运行环境。", "容器部署；运行环境", 0.05f);
+        var wrong = book(5, "摄影工具", "不介绍取景或画面平衡。", null, 0.30f);
+        var results = CatalogDiscovery.search(query, CatalogDiscovery.intent(query), new float[]{1, 0}, null,
+                List.of(), List.of(composition, criticism, vague, deployment, wrong), planner, client, 0.45);
+        assertThat(results).extracting(m -> m.book().title()).containsExactly("摄影构图", "论摄影");
+        assertThat(results).extracting(BookRecommendations.Match::direction).containsExactly("构图", "观看伦理");
+        assertThat(results.get(0).evidence()).isEqualTo("取景");
+    }
+
+    @Test
+    void keepsStrongSpecificResultsFastAndDoesNotFallBackToBeginnerBooks() {
+        var planner = mock(RecommendationQueryPlanner.class);
+        var client = mock(QwenEmbeddingClient.class);
+        String precise = "想学Java线程池怎么设置";
+        var concurrency = book(1, "并发进阶", "适合熟悉 Java 的读者。", "Java 线程池", 0.8f);
+        var beginner = book(2, "Java 基础知识", "Java 基础语法。", null, 0.9f);
+        var matches = List.of(new BookRecommendations.Match(concurrency, 0.8));
+        assertThat(CatalogDiscovery.search(precise, CatalogDiscovery.intent(precise),
+                new float[]{1, 0}, null, matches, List.of(concurrency), planner, client, 0.45))
+                .extracting(BookRecommendations.Match::book).containsExactly(concurrency);
+        verifyNoInteractions(planner, client);
+        String advanced = "我想学习进阶的Java知识";
+        assertThat(CatalogDiscovery.permits(advanced, CatalogDiscovery.intent(advanced), beginner)).isFalse();
+        assertThat(CatalogDiscovery.permits(advanced, CatalogDiscovery.intent(advanced), concurrency)).isTrue();
+        assertThat(CatalogDiscovery.permits("只要 APA 第七版官方手册",
+                CatalogDiscovery.intent("只要 APA 第七版官方手册"), book(3, "如何写论文", "不是官方手册。", null, 0.8f))).isFalse();
+    }
+
+    @Test
+    void doesNotConfuseABooksPrerequisitesWithAdvancedContent() {
+        String advanced = "我想学习进阶的 Java 知识";
+        var springIntro = book(1, "Spring Start Here", "面向掌握 Java 基础、刚接触 Spring 的读者。", "Spring 容器；依赖注入", 0.9f);
+        var springPractice = book(2, "Spring Boot in Practice", "用 Java 搭建 Spring Boot 后端。适合学过 Java 基础的读者。",
+                "REST 接口；数据访问", 0.8f);
+        var springAdvanced = book(3, "Spring in Depth", "解释 Spring 容器如何解析 Bean 和处理事务。", "事务代理", 0.8f);
+        var java = book(4, "Java Performance", "面向已经会写 Java 的开发者，分析运行停顿的成因。", "基准测试；GC 日志", 0.7f);
+        var disguisedIntro = book(5, "服务开发", "面向掌握 Java 基础，刚接触服务开发的读者。",
+                "接口开发；依赖注入", 0.8f);
+        var intent = CatalogDiscovery.intent(advanced);
+        assertThat(CatalogDiscovery.permits(advanced, intent, springIntro)).isFalse();
+        assertThat(CatalogDiscovery.permits(advanced, intent, springPractice)).isFalse();
+        assertThat(CatalogDiscovery.permits(advanced, intent, disguisedIntro)).isFalse();
+        assertThat(CatalogDiscovery.permits(advanced, intent, java)).isTrue();
+        assertThat(CatalogDiscovery.permits("想学习进阶的 Spring 知识", CatalogDiscovery.intent("想学习进阶的 Spring 知识"),
+                springAdvanced)).isTrue();
+        assertThat(CatalogDiscovery.permits("想学习 Spring 入门", CatalogDiscovery.intent("想学习 Spring 入门"), springIntro)).isTrue();
+    }
+
+    @Test
+    void removesUndersupportedSecondaryResultsOnlyWhenPositiveEvidenceExists() {
+        String query = "我做的海报版面很乱，想学排版里的对齐、对比和字体搭配";
+        var adjacent = new BookRecommendations.Match(book(1, "摄影构图学", "取景和画面主体", "线条与对比", 0.6f), 0.6);
+        var direct = new BookRecommendations.Match(book(2, "设计书", "适合做海报", "对齐；对比；字体搭配", 0.59f), 0.59);
+        var alternate = new BookRecommendations.Match(book(3, "视觉设计", "讲版式平衡。", "网格与字距", 0.55f), 0.55);
+        var results = CatalogDiscovery.requireConcreteEvidence(query, List.of(adjacent, direct, alternate));
+        assertThat(results).extracting(match -> match.book().title()).containsExactly("设计书");
+        assertThat(results.get(0).field()).isEqualTo(BookRecommendations.EvidenceField.TOC_SUMMARY);
+        assertThat(CatalogDiscovery.requireConcreteEvidence(query, List.of(alternate, adjacent))).containsExactly(alternate, adjacent);
+        assertThat(CatalogDiscovery.requireConcreteEvidence("想学对齐或字体搭配", List.of(adjacent, alternate)))
+                .containsExactly(adjacent, alternate);
+    }
+
+    @Test
+    void timeoutUsesCatalogChaptersWithoutPaddingWithAdjacentSubjects() {
+        var planner = mock(RecommendationQueryPlanner.class);
+        var client = mock(QwenEmbeddingClient.class);
+        String query = "想了解统计学有哪些方向";
+        var statistics = book(1, "读懂数据", "了解统计信息容易被误读的原因。", "样本偏差；统计图", 0.43f);
+        var adjacent = book(2, "数学故事", "证明历程。", "数论；数学史", 0.83f, 2);
+        when(planner.explore(eq(query), anyList())).thenThrow(new RecommendationQueryPlanner.Failure("simulated timeout"));
+        var results = CatalogDiscovery.search(query, CatalogDiscovery.intent(query), new float[]{1, 0}, null,
+                List.of(new BookRecommendations.Match(adjacent, 0.83)), List.of(statistics, adjacent), planner, client, 0.45);
+        assertThat(results).extracting(m -> m.book().title()).containsExactly("读懂数据");
+        assertThat(results.get(0).direction()).isEqualTo("样本偏差");
+        verify(planner).explore(query, List.of("样本偏差", "统计图"));
+        verifyNoInteractions(client);
+    }
+
+    private static BookEmbeddings.IndexedBook book(long id, String title, String summary, String toc, float score) {
+        return book(id, title, summary, toc, score, 1);
+    }
+
+    private static BookEmbeddings.IndexedBook book(long id, String title, String summary, String toc, float score, long category) {
+        return book(id, title, summary, toc, category, new float[]{score, (float) Math.sqrt(1 - score * score)});
+    }
+
+    private static BookEmbeddings.IndexedBook book(long id, String title, String summary, String toc, long category, float[] vector) {
+        return new BookEmbeddings.IndexedBook(id, category, "馆藏", 1, title, "作者", null, 1, summary, toc, BookEmbeddings.encode(vector));
+    }
+}

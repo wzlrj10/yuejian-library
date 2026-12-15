@@ -1,0 +1,23 @@
+[
+  {"id":"D01","kind":"explore","query":"我想学习进阶的Java知识","directions":{"并发":["Java Concurrency in Practice"],"现代特性":["Modern Java in Action"],"代码设计":["Effective Java","重构：改善既有代码的设计"],"JVM":["深入理解Java虚拟机"]}},
+  {"id":"D02","kind":"explore","query":"想了解摄影有哪些方向","category":"艺术与建筑","directions":{"拍摄构图":["摄影构图学"],"摄影批评":["论摄影","观看之道"],"观看经验":["明室"]}},
+  {"id":"D03","kind":"explore","query":"想了解中国历史有哪些方向","category":"历史与人文","directions":{"制度史":["中国历代政治得失"],"明代政治":["万历十五年"],"社会史":["叫魂：1768年中国妖术大恐慌"],"早期历史":["史记"]}},
+  {"id":"D04","kind":"explore","query":"想了解统计学有哪些方向","category":"科学与自然","directions":{"统计误读":["How to Lie with Statistics"]}},
+  {"id":"D05","kind":"explore","query":"想了解写作有哪些方向","category":"语言与写作","directions":{"中文写作":["文心","文章讲话"],"论文写作":["如何写论文","研究是一门艺术","They Say / I Say"],"英文写作":["The Elements of Style","On Writing Well","The Sense of Style"],"叙事写作":["故事"],"结构表达":["金字塔原理"]}},
+  {"id":"S01","kind":"specific","query":"已经会写 Java，想看线程安全、锁与线程池故障排查","category":"计算机与技术","targets":["Java Concurrency in Practice"]},
+  {"id":"S02","kind":"specific","query":"想练习拍照时怎么安排主体、线条和背景，不想先买新相机","category":"艺术与建筑","targets":["摄影构图学"]},
+  {"id":"S03","kind":"specific","query":"想读研究明朝万历年间官僚制度与政治困局的历史书","category":"历史与人文","targets":["万历十五年"]},
+  {"id":"S04","kind":"specific","query":"想找一部讲湘西小镇渡口和人物生活的舒缓小说","category":"文学","targets":["边城"]},
+  {"id":"S05","kind":"specific","query":"想了解农药如何通过食物链影响生态","category":"科学与自然","targets":["寂静的春天"]},
+  {"id":"S06","kind":"specific","query":"想学日常商品为什么会定价不同，最好有生活里的微观经济学例子","category":"经济与管理","targets":["牛奶可乐经济学"]},
+  {"id":"S07","kind":"specific","query":"想改善跟室友谈分歧时总互相埋怨的问题，想练观察和表达自己的需要","category":"心理与成长","targets":["非暴力沟通"]},
+  {"id":"N01","kind":"negative","query":"我只要 APA 第七版官方手册","category":"语言与写作"},
+  {"id":"N02","kind":"negative","query":"想读一本从古至今的中国通史","category":"历史与人文"},
+  {"id":"N03","kind":"negative","query":"请给我拍摄运动员的实拍教程","category":"经济与管理","availableOnly":true},
+  {"id":"N04","kind":"negative","query":"馆里有《本馆不存在的测试专著》吗？"},
+  {"id":"N05","kind":"negative","query":"馆里有《Effective Java》吗？","category":"文学","availableOnly":true},
+  {"id":"C01","kind":"clarify","query":"课程项目在我的电脑能跑，换台机器就不行"},
+  {"id":"C02","kind":"clarify","query":"给我推荐几本书"},
+  {"id":"E01","kind":"exact","query":"馆里有《Effective Java》吗？","availableOnly":true,"targets":["Effective Java"]},
+  {"id":"E02","kind":"bareTitle","query":"Modern Java in Action","availableOnly":true,"targets":["Modern Java in Action"]}
+]

@@ -1,0 +1,17 @@
+spring:
+  config:
+    import:
+      - optional:file:./data/mysql-local.properties
+      - optional:file:./data/chat-local.properties
+      - optional:file:./data/chat-llamacpp.properties
+  datasource:
+    url: "${LIBRARY_DB_URL:jdbc:mysql://127.0.0.1:3306/campus_library?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}"
+    username: ${LIBRARY_DB_USER}
+    password: ${LIBRARY_DB_PASSWORD}
+    hikari:
+      transaction-isolation: TRANSACTION_READ_COMMITTED
+  flyway:
+    locations: classpath:db/mysql
+
+library:
+  text-checkout-uuid: true
