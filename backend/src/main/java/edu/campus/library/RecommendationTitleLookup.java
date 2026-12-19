@@ -10,9 +10,9 @@ final class RecommendationTitleLookup {
             "类似|相似|同类|差不多|风格接近|(?:像|读过|看过|读完|看完|除了|不想读|不想看|不想借"
                     + "|不要(?:推荐)?|别推荐|不推荐|不接受|不找|不读|不看|不借)\\s*$");
     private static final Pattern LOOKUP_PREFIX = Pattern.compile(
-            "(?:请\\s*)?(?:帮我\\s*)?(?:想\\s*)?(?:(?:找|查)(?:一下)?|查询|借|看|读)\\s*(?:一下|这本书)?");
+            "(?:请\\s*)?(?:帮我\\s*)?(?:我?想\\s*)?(?:(?:找|查)(?:一下)?|查询|借|看|读)\\s*(?:一下|这本书)?");
     private static final Pattern CATALOG_PREFIX = Pattern.compile(
-            "(?:请问\\s*)?(?:学校图书馆|图书馆|我们馆|你们馆|馆里|馆藏)?\\s*(?:有没有|有)\\s*");
+            "(?:请问\\s*)?(?:学校图书馆|图书馆|我们馆|你们馆|馆里|馆藏)?\\s*(?:有没有|是否有|有)\\s*");
     private static final Pattern EXCLUSIVE = Pattern.compile(
             "(?:只(?:想|能|允许)?(?:读|借|找|看|查)|只要|只接受|书名是)[^《》]{0,40}$");
     private static final Pattern IN_CATALOG = Pattern.compile(

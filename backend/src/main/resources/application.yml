@@ -36,4 +36,5 @@ library:
       api-key: ${LIBRARY_CHAT_API_KEY:}
       model: ${LIBRARY_CHAT_MODEL:}
       read-timeout-seconds: ${LIBRARY_CHAT_READ_TIMEOUT_SECONDS:5}
+      discovery-timeout-seconds: ${LIBRARY_CHAT_DISCOVERY_TIMEOUT_SECONDS:8}
       selection-timeout-seconds: ${LIBRARY_CHAT_SELECTION_TIMEOUT_SECONDS:20}

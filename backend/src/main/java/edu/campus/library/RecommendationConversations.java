@@ -208,6 +208,9 @@ class RecommendationConversations {
             return "「" + query + "」方向找到了 " + result.items().size() + " 本相关馆藏。";
         }
         if (result.items().stream().anyMatch(book -> book.direction() != null)) {
+            if (result.items().size() == 1) {
+                return "我找到了一个有馆藏支持的方向。你想看看这个方向的书吗？";
+            }
             return "我找到了几个有馆藏支持的方向。你更想了解哪一块？";
         }
         return "找到了 " + result.items().size() + " 本相关馆藏。你也可以告诉我想要的难度或更具体的方向。";

@@ -1,6 +1,5 @@
 package edu.campus.library;
 
-import static edu.campus.library.QwenEmbeddingClient.TextType.QUERY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -54,13 +53,13 @@ class CatalogDiscoveryTest {
         var books = List.of(main, adjacent, related);
         var baseline = BookRecommendations.rank(vector, books, 0.45);
         var planner = mock(RecommendationQueryPlanner.class);
-        when(planner.explore(eq(query), anyList())).thenReturn(List.of());
+        when(planner.explore(eq(query), anyList())).thenThrow(new RecommendationQueryPlanner.Failure("unavailable"));
 
         for (var mode : new RecommendationQueryPlanner[]{null, planner}) {
             var result = CatalogDiscovery.search(query, intent, vector, null, baseline, books, mode, null, 0.45);
             assertThat(result).extracting(m -> m.book().title()).containsExactly("湿地生态", "候鸟的栖息地");
         }
-        verify(planner).explore(query, List.of("水文周期", "栖息地保护", "栖息地修复", "生物多样性"));
+        verify(planner).explore(eq(query), anyList());
         var scoped = CatalogDiscovery.focusedScope(intent, vector, null, books, 0.45);
         assertThat(CatalogDiscovery.focusedMatches("栖息地修复", vector, scoped, 2L))
                 .extracting(m -> m.book().title()).containsExactly("候鸟的栖息地");
@@ -71,15 +70,10 @@ class CatalogDiscoveryTest {
         var planner = mock(RecommendationQueryPlanner.class);
         var client = mock(QwenEmbeddingClient.class);
         String query = "想了解摄影有哪些方向";
-        String q1 = "想练习摄影中的取景和画面平衡";
-        String q2 = "想读摄影伦理与公共影像的文化批评";
-        String q3 = "想用摄影记录我的软件部署";
         when(planner.explore(eq(query), anyList())).thenReturn(List.of(
-                new RecommendationQueryPlanner.Direction("构图", q1, List.of("取景", "画面平衡")),
-                new RecommendationQueryPlanner.Direction("观看伦理", q2, List.of("观看伦理", "文化批评")),
-                new RecommendationQueryPlanner.Direction("容器部署", q3, List.of("容器部署", "运行环境"))));
-        when(client.embed(List.of(q1, q2, q3), QUERY)).thenReturn(List.of(
-                new float[]{1, 0}, new float[]{1, 0}, new float[]{1, 0}));
+                new RecommendationQueryPlanner.Direction(1L, "取景"),
+                new RecommendationQueryPlanner.Direction(2L, "观看伦理"),
+                new RecommendationQueryPlanner.Direction(4L, "容器部署")));
         var composition = book(1, "摄影构图", "从主体进入。", "取景；画面平衡", 0.1f);
         var criticism = book(2, "论摄影", "视觉文化批评。", "观看伦理", 1, new float[]{0.2f, -0.98f});
         var vague = book(3, "画画课", "画面平衡。", "线条", 0.38f);
@@ -87,9 +81,66 @@ class CatalogDiscoveryTest {
         var wrong = book(5, "摄影工具", "不介绍取景或画面平衡。", null, 0.30f);
         var results = CatalogDiscovery.search(query, CatalogDiscovery.intent(query), new float[]{1, 0}, null,
                 List.of(), List.of(composition, criticism, vague, deployment, wrong), planner, client, 0.45);
-        assertThat(results).extracting(m -> m.book().title()).containsExactly("摄影构图", "论摄影");
-        assertThat(results).extracting(BookRecommendations.Match::direction).containsExactly("构图", "观看伦理");
-        assertThat(results.get(0).evidence()).isEqualTo("取景");
+        assertThat(results).extracting(m -> m.book().title()).containsExactly("论摄影", "摄影构图");
+        assertThat(results).extracting(BookRecommendations.Match::direction).containsExactly("观看伦理", "取景");
+        assertThat(results.get(1).evidence()).isEqualTo("取景");
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void emptyOrUnsupportedChatPlanKeepsEveryLocalDirection() {
+        String query = "想了解园艺";
+        var vector = new float[]{1, 0, 0};
+        var soil = book(1, "园艺土壤", "介绍园艺中的土质和排水。", "土质改良", 1, new float[]{0.66f, 0.75f, 0});
+        var pruning = book(2, "园艺修剪", "介绍园艺中的枝条修剪。", "果树修剪", 1, new float[]{0.60f, 0, 0.8f});
+        var unrelated = book(3, "生活散文", "讲饮食和生活。", "饮食与居住", 2, new float[]{0.53f, 0, -0.85f});
+        var books = List.of(soil, pruning, unrelated);
+        var intent = CatalogDiscovery.intent(query);
+        var local = CatalogDiscovery.search(query, intent, vector, null, List.of(), books, null, null, 0.45);
+        var planner = mock(RecommendationQueryPlanner.class);
+        when(planner.explore(eq(query), anyList())).thenReturn(List.of()).thenReturn(List.of(
+                new RecommendationQueryPlanner.Direction(3L, "饮食与居住"),
+                new RecommendationQueryPlanner.Direction(1L, "编造术语")))
+                .thenReturn(List.of(new RecommendationQueryPlanner.Direction(2L, "果树修剪")));
+
+        assertThat(local).extracting(BookRecommendations.Match::direction).containsExactly("土质改良", "果树修剪");
+        for (int request = 0; request < 3; request++) {
+            assertThat(CatalogDiscovery.search(query, intent, vector, null, List.of(), books, planner, null, 0.45))
+                    .containsExactlyElementsOf(local);
+        }
+    }
+
+    @Test
+    void groupsBooksWithDifferentChapterNamesWhenTheirContentTeachesTheSameDirection() {
+        String query = "想了解摄影";
+        var frame = book(1, "摄影构图", "摄影构图用主体、线条和视觉平衡安排画面。", "画面组织；视觉平衡",
+                1, new float[]{0.65f, 0.76f, 0});
+        var view = book(2, "摄影师的视界", "摄影构图用主体、线条和视觉平衡安排画面。", "画框与取景；视觉重量",
+                1, new float[]{0.63f, 0.74f, 0.23f});
+        var light = book(3, "摄影用光", "摄影中灯光怎样控制反射。", "摄影布光",
+                1, new float[]{0.60f, -0.8f, 0});
+        var result = CatalogDiscovery.search(query, CatalogDiscovery.intent(query), new float[]{1, 0, 0}, null,
+                List.of(), List.of(frame, view, light), null, null, 0.45);
+        assertThat(result).extracting(BookRecommendations.Match::direction).containsExactly("画面组织", "摄影布光");
+    }
+
+    @Test
+    void checksLiteraryFormAndHistoricalCoverageAgainstBookContents() {
+        var socialStudy = book(1, "村落社会", "介绍社会组织和家庭关系。", "熟人社会；家庭结构", 0.8f);
+        var story = book(2, "乡村往事", "以乡村生活为题材的小说。", "童年叙事；人物命运", 0.6f);
+        String literature = "想读乡土文学";
+        assertThat(CatalogDiscovery.permits(literature, CatalogDiscovery.intent(literature), socialStudy)).isFalse();
+        assertThat(CatalogDiscovery.permits(literature, CatalogDiscovery.intent(literature), story)).isTrue();
+        String discipline = "我想了解天文学";
+        var science = book(5, "观测宇宙", "讨论天文学和科学史。", "天体观测；行星", 0.6f);
+        var fiction = book(6, "星际故事", "一部科幻小说。", "宇宙旅行", 0.6f);
+        assertThat(CatalogDiscovery.permits(discipline, CatalogDiscovery.intent(discipline), science)).isTrue();
+        assertThat(CatalogDiscovery.permits(discipline, CatalogDiscovery.intent(discipline), fiction)).isFalse();
+        String fullSpan = "想找从史前到现代的通史";
+        var ancient = book(3, "一部通史", "介绍古代文明。", "史前工具；古代社会", 0.9f);
+        var both = book(4, "另一部通史", "跨时期的历史综述。", "史前文明；近现代政治", 0.6f);
+        assertThat(CatalogDiscovery.permits(fullSpan, CatalogDiscovery.intent(fullSpan), ancient)).isFalse();
+        assertThat(CatalogDiscovery.permits(fullSpan, CatalogDiscovery.intent(fullSpan), both)).isTrue();
     }
 
     @Test
@@ -143,6 +194,8 @@ class CatalogDiscoveryTest {
         assertThat(CatalogDiscovery.requireConcreteEvidence(query, List.of(alternate, adjacent))).containsExactly(alternate, adjacent);
         assertThat(CatalogDiscovery.requireConcreteEvidence("想学对齐或字体搭配", List.of(adjacent, alternate)))
                 .containsExactly(adjacent, alternate);
+        assertThat(CatalogDiscovery.requireConcreteEvidence("想学对齐与字体搭配", List.of(adjacent, direct, alternate)))
+                .extracting(match -> match.book().title()).containsExactly("设计书");
     }
 
     @Test
@@ -157,7 +210,7 @@ class CatalogDiscoveryTest {
                 List.of(new BookRecommendations.Match(adjacent, 0.83)), List.of(statistics, adjacent), planner, client, 0.45);
         assertThat(results).extracting(m -> m.book().title()).containsExactly("读懂数据");
         assertThat(results.get(0).direction()).isEqualTo("样本偏差");
-        verify(planner).explore(query, List.of("样本偏差", "统计图"));
+        verify(planner).explore(eq(query), anyList());
         verifyNoInteractions(client);
     }
 

@@ -5,7 +5,7 @@ import java.util.List;
 interface RecommendationQueryPlanner {
     List<String> expand(String query);
 
-    default List<Direction> explore(String query, List<String> catalogTerms) {
+    default List<Direction> explore(String query, List<DirectionCandidate> candidates) {
         return List.of();
     }
 
@@ -18,7 +18,8 @@ interface RecommendationQueryPlanner {
         throw new Failure("Chat book selection is unavailable.");
     }
 
-    record Direction(String label, String query, List<String> keywords) {}
+    record Direction(long bookId, String evidence) {}
+    record DirectionCandidate(long id, String title, String summary, List<String> contents) {}
     record CatalogChoice(long id, String title, String summary, String toc) {}
 
     class Failure extends RuntimeException {

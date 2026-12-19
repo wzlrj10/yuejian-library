@@ -1,0 +1,16 @@
+[
+  {"id":"B01","kind":"explore","query":"我想看看中国园林各种方向的书","directions":{"营造方法":["园冶"],"园林史":["中国古典园林史"],"园林实例":["苏州古典园林"]},"forbidden":["雅舍小品","城市意象","随园食单"]},
+  {"id":"B02","kind":"explore","query":"想了解摄影能从哪些方向入手","directions":{"拍摄构图":["摄影构图学","摄影师的视界"],"布光":["美国摄影用光教程"],"摄影批评":["论摄影","明室"]}},
+  {"id":"B03","kind":"explore","query":"想读一些乡村题材的小说","directions":{"湘西题材":["边城"],"水乡题材":["受戒"],"东北乡土":["呼兰河传"],"乡村社会":["平凡的世界","呐喊","活着"]},"forbidden":["乡土中国"]},
+  {"id":"B04","kind":"explore","query":"我想了解数据库有哪些方向","directions":{"关系与事务":["数据库系统概念"],"存储内部":["Database Internals"],"数据库实践":["PostgreSQL: Up and Running","SQL必知必会"],"SQL性能":["SQL Performance Explained","High Performance MySQL"],"分布式数据":["数据密集型应用系统设计"]}},
+  {"id":"B05","kind":"negative","query":"想看看戏剧和小说之外的科幻文学研究书","forbidden":["*"]},
+  {"id":"B06","kind":"explore","query":"想读点关于组织管理的书","directions":{"管理者实践":["卓有成效的管理者"],"组织学习":["第五项修炼"],"组织结构":["看得见的手"],"组织运营":["目标"]}},
+  {"id":"B07","kind":"explore","query":"对天文感兴趣，想找书看看有哪些方向","directions":{"宇宙与天体":["宇宙"],"黑洞与时空":["时间简史"]}},
+  {"id":"S01","kind":"specific","query":"想了解老照片为什么能唤起个人记忆，哪本讨论观看经验和刺点","targets":["明室"]},
+  {"id":"S02","kind":"specific","query":"找一本讲企业内部怎么从不同部门协调生产和分销的书，最好从铁路公司说起","targets":["看得见的手"]},
+  {"id":"S03","kind":"specific","query":"哪本历史书用户籍文书和田赋案件讲明代地方行政","targets":["显微镜下的大明"]},
+  {"id":"N01","kind":"negative","query":"我只找涵盖从古代到今天的中国通史","forbidden":["*"]},
+  {"id":"N02","kind":"negative","query":"馆里有没有《园林艺术概论》？"},
+  {"id":"X01","kind":"exact","query":"请帮我查一下《受戒》","targets":["受戒"]},
+  {"id":"C01","kind":"clarify","query":"能给我推荐几本有趣的书吗"}
+]

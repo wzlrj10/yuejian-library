@@ -3,9 +3,8 @@ package edu.campus.library;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -18,24 +17,47 @@ import org.slf4j.LoggerFactory;
 final class CatalogDiscovery {
     private static final Logger LOG = LoggerFactory.getLogger(CatalogDiscovery.class);
     private static final int POOL_PER_CHANNEL = 12;
-    private static final int MAX_DIRECTIONS = 4;
+    private static final int CHAT_POOL_LIMIT = 20;
+    private static final double DUPLICATE_BOOK_SIMILARITY = 0.745;
     private static final Pattern INTRO = Pattern.compile(
             "^(?:请|帮我|我|想|希望|打算|找|推荐|几本|一些|一本|有关|关于|读|看|学习|学|了解|入门|进阶|的|\\s)+");
     private static final Pattern ENDING = Pattern.compile(
-            "(?:有哪些(?:方向|书)?|有什么(?:方向|书)?|分哪些方向|怎么入门|书籍|读物|书|方面|领域|相关|知识|的|推荐|入门|进阶|高级(?:知识|用法|技巧)?|\\s)+$");
+            "(?:有哪些(?:方向|书)?|有什么(?:方向|书)?|分哪些方向|各种方向|不同方向|怎么入门|书籍|读物|书|方面|领域|相关|知识|的|推荐|入门|进阶|高级(?:知识|用法|技巧)?|\\s)+$");
     private static final Pattern LEVEL = Pattern.compile("(?:零基础|进阶|入门|高级(?:的)?)[的\\s]+");
     private static final Pattern SIMPLE_TOPIC = Pattern.compile(
             "(?:\\p{IsHan}{2,10}|[a-z][a-z0-9+#.]{0,19}(?: [a-z][a-z0-9+#.]{0,19}){0,2})");
     private static final Pattern EXPLICIT_DIRECTIONS = Pattern.compile(
-            "(?:有哪些方向|有什么方向|分哪些方向|从哪些方向入手|有哪些领域|有什么分支)$");
+            "(?:有哪些方向|有什么方向|分哪些方向|(?:能|可以)?从哪些方向入手|有哪些领域|有什么分支)$");
+    private static final Pattern INTEREST = Pattern.compile("^(?:我)?对(.+?)感兴趣(?:[，,].*)?$");
     private static final Pattern REQUEST_CUE = Pattern.compile("想|希望|请|帮|推荐|找|入门|进阶|学习|了解|方向|书|读|看");
-    private static final Pattern LEARNING_REQUEST = Pattern.compile("了解|学习|学会|掌握|入门|知识|原理");
+    private static final Pattern LEARNING_REQUEST = Pattern.compile("了解|学习|学会|学|掌握|入门|知识|原理");
     private static final Pattern STORY_REQUEST = Pattern.compile("文学(?:作品|书籍|类)|小说|虚构|科幻|故事|叙事|诗歌|散文|寓言|剧本|fiction|novels?");
     private static final Pattern FICTION = Pattern.compile("(?:这[部本]|一[部本]|短篇|长篇|科幻|虚构)小说|(?:^|[。；，])小说(?:从|以|讲|围绕)|虚构(?:人物|角色|城市)|\\b(?:a novel|fictional story)\\b");
+    private static final Pattern LITERARY_FORM = Pattern.compile(
+            "小说|散文|诗歌|寓言|剧本|叙事|故事|童年视角|人物命运|\\b(?:fiction|novels?|poetry|essays)\\b");
+    private static final Pattern LITERARY_REQUEST = Pattern.compile("(?:读|找|推荐)[^,。]{0,12}文学|文学作品");
+    private static final Pattern NARRATIVE = Pattern.compile(
+            "小说|虚构|短篇|长篇|叙述者|叙事|主人公|故事|人物命运|\\b(?:fiction|novels?)\\b");
+    private static final Pattern RESEARCH_REQUEST = Pattern.compile("(?:文学|小说|诗歌|戏剧|散文)(?:的)?(?:研究|批评|评论|理论|史)");
+    private static final Pattern RESEARCH_CONTENT = Pattern.compile(
+            "文学(?:研究|批评|评论|理论|史)|文艺(?:研究|理论)|作品(?:评论|分析)|文本分析|叙事学|类型文学研究");
+    private static final Pattern HISTORICAL_SPAN = Pattern.compile(
+            "(?:自古|从古|(?:从|自)?(?:远古|上古|古代|史前))(?:一直)?(?:至今|迄今|到今天|到现在|到今日|到当代|到现代)");
+    private static final Pattern EARLY_HISTORY = Pattern.compile("远古|上古|古代|史前|古文明|古典时代|先秦|公元前");
+    private static final Pattern RECENT_HISTORY = Pattern.compile("当代史|现代史|近现代|现代社会|当代社会|现代时期|当代时期|民国|新中国|二战后|20世纪|21世纪");
+    private static final Pattern PERIOD_HISTORY = Pattern.compile("^(\\p{IsHan}{1,8})(?:史学|史)$");
     private static final Pattern NARROW = Pattern.compile(
             "通史|官方|手册|教程|版本|第[一二三四五六七八九十0-9]+版|零基础|不要|不(想|接受|推荐|需要)|仅|只能|只要|指定|作者|为了|用来|如何|怎样|怎么|《");
     private static final Pattern NO_TOPIC = Pattern.compile(
             "^(?:我)?(?:(?:想|请|能|帮我|给我|随便|推荐|找|看|读|几|一|两|点|些|本|的|好|有趣|有意思|适合我|书籍|书|读物|一下|吗|吧|都行|都可以|\\s)+)$");
+    private static final Pattern VAGUE_READING_GOAL = Pattern.compile(
+            "^我?(?:想|希望)(?:让)?(?:我)?(?:读|看)的书(?:更|有意思|好看|有趣|一点|一些)*[，,]?(?:能推荐吗|有什么推荐)?$");
+    private static final Pattern BROAD_OUTCOME = Pattern.compile(
+            "^我?(?:想|希望)(?:了解|学习|学)?(?:怎么|如何|怎样)(\\p{IsHan}{2,6})$");
+    private static final Pattern EXPERIENCE_ONLY = Pattern.compile(
+            "^(?:(?:我?(?:已经|早就)?(?:学过|熟悉|掌握|会写)\\s*(.+?))|"
+                    + "(.+?)\\s*(?:已经)?(?:学过|会写|用过|写过项目))[，,]\\s*"
+                    + "(?:我)?想\\s*(?:继续|深入|再)?\\s*(?:进阶|提高|深入学习)(?:[，,]?有(?:什么|哪些)书)?$");
     private static final Pattern SYMPTOM_ONLY = Pattern.compile(
             "^(?:我的)?(?:课程|学校|毕业)?(?:项目|程序|代码|软件)在.{1,28}(?:能跑|能运行|跑得起来)[，,\\s]*换.{1,18}(?:不行|不能跑|不能运行|跑不起来|跑不了|无法运行)(?:了|怎么办)?$");
     private static final Pattern EXCLUDED_BASICS = Pattern.compile("(?:不要|不想(?:再)?(?:学|读|看)|不接受|别(?:推荐|找))[^，。；,;]{0,12}(?:入门|基础(?:书|教材))");
@@ -59,8 +81,8 @@ final class CatalogDiscovery {
     private static final Pattern GOAL_CUE = Pattern.compile(
             "(?:想|希望|打算|需要|准备)(?:了解|学习|掌握|练习|理解|学|看|找)|(?:请|帮我)?推荐");
     private static final Pattern GOAL_SCOPE = Pattern.compile("^.*?(?:里面的|里的|中的|方面的)");
-    private static final Pattern GOAL_LIST_SEPARATOR = Pattern.compile("[、/]|\\s*(?:以及|还有|和|及)\\s*");
-    private static final Pattern GOAL_PART = Pattern.compile("(?:\\p{IsHan}{2,12}|[a-z0-9+#.][a-z0-9+#. -]{1,24})");
+    private static final Pattern GOAL_LIST_SEPARATOR = Pattern.compile("[、/]|\\s*(?:以及|还有|和|与|及)\\s*");
+    private static final Pattern GOAL_PART = Pattern.compile("[\\p{IsHan}a-z0-9+#.][\\p{IsHan}a-z0-9+#. -]{0,23}");
     private static final Pattern GOAL_MODIFIERS = Pattern.compile("^(?:关于|有关|有关的|具体的|如何|怎样|怎么)|(?:等(?:内容|知识)?|之类|书籍|读物|的书|的内容)$");
     private static final Pattern GOAL_ALTERNATIVE = Pattern.compile("或|或者|任选|均可|都行|也行|不限");
     private static final List<String> GENERIC = List.of("书", "书籍", "相关", "知识", "学习", "入门", "进阶", "实践", "理论",
@@ -74,12 +96,29 @@ final class CatalogDiscovery {
     static Intent intent(String query) {
         String compact = normalize(query).replaceAll("[。？！!?；;]+$", "").strip();
         boolean advanced = RecommendationTopic.wantsAdvanced(query) || EXCLUDED_BASICS.matcher(compact).find();
-        if (NO_TOPIC.matcher(compact).matches() || SYMPTOM_ONLY.matcher(compact).matches()
+        if (NO_TOPIC.matcher(compact).matches() || VAGUE_READING_GOAL.matcher(compact).matches()
+                || SYMPTOM_ONLY.matcher(compact).matches()
                 || compact.matches("^(?:进阶|入门|学习)(?:知识|书|书籍|读物)?$")) return new Intent(null, advanced, true, false);
+        var experience = EXPERIENCE_ONLY.matcher(compact);
+        if (experience.matches()) {
+            String topic = (experience.group(1) == null ? experience.group(2) : experience.group(1))
+                    .replaceFirst("\\s*(?:的\\s*)?基础$", "").strip();
+            if (SIMPLE_TOPIC.matcher(topic).matches() && !GENERIC.contains(topic)) {
+                return new Intent(topic, true, false, false);
+            }
+        }
+        var outcome = BROAD_OUTCOME.matcher(compact);
+        if (outcome.matches() && !NARROW.matcher(outcome.group(1)).find()) {
+            return new Intent(outcome.group(1), advanced, false, false);
+        }
         var explicit = EXPLICIT_DIRECTIONS.matcher(compact);
         boolean multi = explicit.find();
         if (multi) compact = compact.substring(0, explicit.start());
         if (NARROW.matcher(compact).find()) return new Intent(null, advanced, false, false);
+        var interest = INTEREST.matcher(compact);
+        if (interest.matches() && SIMPLE_TOPIC.matcher(interest.group(1).strip()).matches()) {
+            return new Intent(interest.group(1).strip(), advanced, false, multi);
+        }
         String topic = INTRO.matcher(compact).replaceFirst("");
         topic = ENDING.matcher(topic).replaceFirst("").strip();
         topic = LEVEL.matcher(topic).replaceAll("").strip();
@@ -115,7 +154,19 @@ final class CatalogDiscovery {
         if (intent.advanced() && !RecommendationTopic.teachesAdvancedTopic(intent.topic(), book)) return false;
         // A fictional portrayal can mention a topic without explaining it. Keep it for requests about stories or literature.
         String text = normalize(query);
-        if (LEARNING_REQUEST.matcher(text).find() && !"文学".equals(intent.topic()) && !STORY_REQUEST.matcher(text).find()
+        if (RESEARCH_REQUEST.matcher(text).find()) {
+            if (!hasContent(book, RESEARCH_CONTENT)) return false;
+        } else if (intent.topic() != null && intent.topic().endsWith("文学")
+                && ("文学".equals(intent.topic()) || LITERARY_REQUEST.matcher(text).find() || STORY_REQUEST.matcher(text).find())) {
+            if (!hasContent(book, LITERARY_FORM)) return false;
+        } else if (intent.topic() != null && intent.topic().endsWith("小说") && !hasContent(book, NARRATIVE)) {
+            return false;
+        }
+        if (HISTORICAL_SPAN.matcher(text).find()
+                && !(hasContent(book, HISTORICAL_SPAN)
+                        || hasContent(book, EARLY_HISTORY) && hasContent(book, RECENT_HISTORY))) return false;
+        if ((intent.topic() != null || LEARNING_REQUEST.matcher(text).find())
+                && !STORY_REQUEST.matcher(text).find()
                 && book.summary() != null && FICTION.matcher(normalize(book.summary())).find()) return false;
         var exclusions = EXCLUDED_TITLE.matcher(text);
         while (exclusions.find()) {
@@ -126,6 +177,11 @@ final class CatalogDiscovery {
             if (evidence(book, requirements.group()).weight() == 0) return false;
         }
         return true;
+    }
+
+    private static boolean hasContent(BookText book, Pattern expression) {
+        String content = directionContent(book);
+        return expression.matcher(content).results().anyMatch(hit -> matchingClause(content, hit.group()) != null);
     }
 
     static List<BookRecommendations.Match> requireConcreteEvidence(String query, List<BookRecommendations.Match> matches) {
@@ -163,65 +219,122 @@ final class CatalogDiscovery {
             return specificSearch(query, original, baseline, books, planner, client, threshold);
         }
         var ranked = topicPool(intent.topic(), original, topicVector, books, threshold);
-        if (ranked.isEmpty()) return List.of();
         var fallback = localDirections(ranked, intent);
-        if (planner == null || ranked.size() == 1 && !intent.explicitDirections()) return fallback;
+        if (planner == null) return fallback;
+        var choices = discoveryChoices(original, topicVector, books, ranked, intent.topic(), threshold);
+        if (choices.isEmpty()) return fallback;
         try {
-            var hints = new LinkedHashSet<String>();
-            for (var candidate : ranked.stream().limit(18).toList()) {
-                tocTerms(candidate.book(), intent.topic()).stream().limit(3).forEach(hints::add);
+            var plan = planner.explore(query, choices.stream().map(choice -> new RecommendationQueryPlanner.DirectionCandidate(
+                    choice.book().bookId(), choice.book().title(), briefDescription(choice.book()),
+                    tocTerms(choice.book(), intent.topic()))).toList());
+            var supplements = new ArrayList<BookRecommendations.Match>();
+            var localIds = ranked.stream().map(root -> root.book().bookId()).collect(java.util.stream.Collectors.toSet());
+            if (plan == null || plan.size() > BookRecommendations.RESULT_LIMIT) {
+                throw new RecommendationQueryPlanner.Failure("Invalid discovery directions.");
             }
-            var plan = directions(query, intent.topic(), planner.explore(query, hints.stream().limit(36).toList()));
-            if (plan.isEmpty()) return fallback;
-            List<float[]> vectors;
-            try {
-                vectors = client.embed(plan.stream().map(RecommendationQueryPlanner.Direction::query).toList(),
-                        QwenEmbeddingClient.TextType.QUERY);
-            } catch (QwenEmbeddingClient.Failure unavailable) {
-                vectors = List.of(); // Exact catalog evidence can still support directions.
-                LOG.warn("Catalog discovery vectors unavailable; using catalog evidence.");
+            for (var direction : plan) {
+                if (direction == null || !safe(direction.evidence(), 22)) continue;
+                var candidate = choices.stream().filter(choice -> choice.book().bookId() == direction.bookId())
+                        .findFirst().orElse(null);
+                if (candidate == null || supplements.stream().anyMatch(match -> match.book().bookId() == direction.bookId())) continue;
+                if (!localIds.contains(direction.bookId()) && !directlySupported(candidate, threshold)
+                        && !supportsSupplement(candidate, ranked, intent.topic(), threshold)) continue;
+                var label = tocTerms(candidate.book(), intent.topic()).stream()
+                        .filter(term -> key(term).equals(key(direction.evidence()))).findFirst().orElse(null);
+                if (label == null) continue;
+                supplements.add(new BookRecommendations.Match(candidate.book(), candidate.score(), label,
+                        BookRecommendations.EvidenceField.TOC_SUMMARY, label));
             }
-            var lists = new ArrayList<List<Hit>>();
-            for (int i = 0; i < plan.size(); i++) {
-                lists.add(directionHits(ranked, plan.get(i), vectors.isEmpty() ? null : vectors.get(i), threshold));
+            if (supplements.isEmpty()) {
+                LOG.debug("Catalog discovery: candidates={}, returned={}, accepted=0; using catalog directions.",
+                        choices.size(), plan.size());
+                return fallback;
             }
-            lists.sort(Comparator.comparingDouble((List<Hit> l) -> l.isEmpty() ? 0 : l.get(0).rank()).reversed());
-            var selected = new ArrayList<BookRecommendations.Match>();
-            var picked = new HashSet<Long>();
-            var pickedTerms = new ArrayList<List<String>>();
-            // Keep the best evidenced representative for the original subject when Chat explores more specific angles.
-            fallback.stream().findFirst().filter(match -> match.score() >= threshold - 0.035).ifPresent(match -> {
-                selected.add(match);
-                picked.add(match.book().bookId());
-                if (match.direction() != null) pickedTerms.add(List.of(match.direction()));
-            });
-            for (var list : lists) {
-                // If another direction already picked the best book, use the next supported book for this direction.
-                if (list.isEmpty() || similarDirection(list.get(0).terms(), pickedTerms)) continue;
-                list.stream().filter(hit -> !picked.contains(hit.match().book().bookId()))
-                        .filter(hit -> !similarDirection(List.of(hit.match().direction()), pickedTerms))
-                        .filter(hit -> overlap(hit.match().book(), selected) < 0.64).findFirst().ifPresent(hit -> {
-                            picked.add(hit.match().book().bookId());
-                            selected.add(hit.match());
-                            pickedTerms.add(hit.terms());
-                        });
-                if (selected.size() == BookRecommendations.RESULT_LIMIT) break;
-            }
-            for (var local : fallback) {
-                if (selected.size() == BookRecommendations.RESULT_LIMIT) break;
-                if (picked.add(local.book().bookId()) && (local.direction() == null
-                        || !similarDirection(List.of(local.direction()), pickedTerms))) {
-                    selected.add(local);
-                    if (local.direction() != null) pickedTerms.add(List.of(local.direction()));
-                }
-            }
-            LOG.debug("Catalog discovery: directions={}, supported={}, selected={}",
-                    plan.size(), lists.stream().filter(l -> !l.isEmpty()).count(), selected.size());
-            return selected.isEmpty() ? fallback : List.copyOf(selected);
+            var merged = mergeDirections(intent.topic(), fallback, supplements, choices);
+            LOG.debug("Catalog discovery: candidates={}, returned={}, accepted={}, retained={}, displayed={}",
+                    choices.size(), plan.size(), supplements.size(), fallback.stream()
+                            .filter(local -> merged.stream().anyMatch(match -> sameDirection(intent.topic(), local, match))).count(),
+                    merged.size());
+            return merged;
         } catch (RecommendationQueryPlanner.Failure unavailable) {
-            LOG.warn("Catalog discovery planning unavailable; using catalog directions.");
+            LOG.warn("Catalog discovery planning unavailable; using catalog directions. {}", unavailable.getMessage());
             return fallback;
         }
+    }
+
+    private static boolean supportsSupplement(Rooted candidate, List<Rooted> ranked, String topic, double threshold) {
+        var book = candidate.book();
+        String content = directionContent(book);
+        var subjectTerms = terms(topic);
+        boolean topicInTitle = subjectTerms.stream().anyMatch(normalize(book.title())::contains);
+        // A subject may be implicit in a short title, while a chapter may use the full term or a synonym.
+        if (topicInTitle && candidate.score() >= threshold - 0.035) return true;
+        if (candidate.score() < threshold - 0.09) return false;
+        return ranked.stream().limit(MAX_TOPIC_ANCHORS).anyMatch(anchor -> {
+            double related = BookRecommendations.similarity(BookEmbeddings.decode(anchor.book().embedding()), book);
+            int common = sharedTerms(content, anchorTerms(anchor.book(), subjectTerms));
+            return related >= 0.56 && common >= 2
+                    || candidate.score() >= threshold - 0.06 && related >= 0.65;
+        }) || candidate.score() >= threshold - 0.05 && topicTermsInContent(content, topic) >= 2;
+    }
+
+    private static List<BookRecommendations.Match> mergeDirections(String topic, List<BookRecommendations.Match> local,
+            List<BookRecommendations.Match> supplements, List<Rooted> choices) {
+        var selected = new ArrayList<>(local);
+        for (var extra : supplements) {
+            var existing = selected.stream().filter(match -> sameDirection(topic, match, extra)).findFirst().orElse(null);
+            if (existing != null) {
+                if (existing.book().bookId() == extra.book().bookId()
+                        || extra.score() >= existing.score() + 0.04) {
+                    int position = selected.indexOf(existing);
+                    if (selected.stream().filter(match -> match != existing).noneMatch(match -> sameDirection(topic, match, extra))) {
+                        selected.set(position, extra);
+                    }
+                }
+                continue;
+            }
+            if (selected.size() < BookRecommendations.RESULT_LIMIT) {
+                selected.add(extra);
+                continue;
+            }
+            var weakest = selected.stream().min(Comparator.comparingDouble(match -> mergeRelevance(match, choices))).orElseThrow();
+            if (mergeRelevance(extra, choices) > mergeRelevance(weakest, choices) + 0.035) {
+                selected.set(selected.indexOf(weakest), extra);
+            }
+        }
+        return List.copyOf(selected);
+    }
+
+    private static double mergeRelevance(BookRecommendations.Match match, List<Rooted> choices) {
+        return choices.stream().filter(root -> root.book().bookId() == match.book().bookId())
+                .findFirst().map(Rooted::relevance).orElse(match.score());
+    }
+
+    private static List<Rooted> discoveryChoices(float[] original, float[] topicVector,
+            List<BookEmbeddings.IndexedBook> books, List<Rooted> ranked, String topic, double threshold) {
+        var candidates = new LinkedHashMap<Long, Rooted>();
+        var scored = books.stream().map(book -> topicScore(book, topic, original, topicVector)).toList();
+        double strongest = scored.stream().mapToDouble(Rooted::score).max().orElse(0);
+        double floor = Math.max(threshold - 0.14, strongest - 0.16);
+        ranked.stream().filter(root -> !tocTerms(root.book(), topic).isEmpty()).limit(6)
+                .forEach(root -> candidates.put(root.book().bookId(), root));
+        scored.stream().filter(root -> root.evidence() >= 2 || root.score() >= floor)
+                .sorted(Comparator.comparingDouble(Rooted::relevance).reversed()
+                        .thenComparingLong(root -> root.book().bookId()))
+                .filter(root -> !tocTerms(root.book(), topic).isEmpty())
+                .limit(CHAT_POOL_LIMIT).forEach(root -> candidates.putIfAbsent(root.book().bookId(), root));
+        return candidates.values().stream().limit(CHAT_POOL_LIMIT).toList();
+    }
+
+    private static String briefDescription(BookText book) {
+        String summary = java.util.Objects.toString(book.summary(), "");
+        return summary.substring(0, Math.min(summary.length(), 150));
+    }
+
+    private static Rooted topicScore(BookEmbeddings.IndexedBook book, String topic, float[] original, float[] topicVector) {
+        double score = BookRecommendations.similarity(original, book);
+        if (topicVector != null) score = Math.max(score, BookRecommendations.similarity(topicVector, book));
+        return new Rooted(book, score, topicEvidence(book, topic), 0);
     }
 
     private static List<BookRecommendations.Match> specificSearch(String query, float[] original,
@@ -242,17 +355,13 @@ final class CatalogDiscovery {
 
     private static List<Rooted> topicPool(String topic, float[] original, float[] topicVector,
                                          List<BookEmbeddings.IndexedBook> books, double threshold) {
-        var scored = books.stream().map(book -> {
-            double originalScore = BookRecommendations.similarity(original, book);
-            double score = topicVector == null ? originalScore
-                    : Math.max(originalScore, BookRecommendations.similarity(topicVector, book));
-            return new Rooted(book, score, topicEvidence(book, topic), 0);
-        }).toList();
+        var scored = books.stream().map(book -> topicScore(book, topic, original, topicVector)).toList();
         var byScore = Comparator.comparingDouble(Rooted::score).reversed().thenComparingLong(root -> root.book().bookId());
         var anchors = scored.stream().filter(root -> directlySupported(root, threshold))
                 .sorted(Comparator.comparingInt(Rooted::evidence).reversed().thenComparing(byScore))
                 .limit(MAX_TOPIC_ANCHORS).toList();
         boolean anchoredInText = !anchors.isEmpty();
+        boolean periodAnchored = PERIOD_HISTORY.matcher(topic).matches() && anchoredInText;
         if (anchors.isEmpty()) {
             anchors = scored.stream().filter(root -> root.score() >= threshold - 0.025)
                     .sorted(byScore).limit(1).toList();
@@ -267,6 +376,7 @@ final class CatalogDiscovery {
         double originalFloor = anchorScore >= threshold + 0.03 ? anchorScore - 0.155 : anchorScore - 0.19;
         var pool = scored.stream().map(root -> {
             if (directlySupported(root, threshold)) return root;
+            if (periodAnchored) return null;
             if (root.score() < Math.max(threshold - 0.20, originalFloor)) return null;
             String content = normalize(root.book().title() + "\n" + subjectDescription(root.book()));
             double neighbor = feedback.stream().filter(anchor -> anchor.id() != root.book().bookId())
@@ -334,57 +444,23 @@ final class CatalogDiscovery {
         return shared.size();
     }
 
-    private static List<Hit> directionHits(List<Rooted> books,
-                                           RecommendationQueryPlanner.Direction direction, float[] vector, double threshold) {
-        var candidates = new ArrayList<EvidenceMatch>();
-        for (var candidate : books) {
-            var book = candidate.book();
-            var proof = direction.keywords().stream().filter(term -> evidence(book, term).weight() > 0).toList();
-            var matches = proof.stream().map(term -> evidence(book, term)).toList();
-            double semantic = vector == null ? Double.NEGATIVE_INFINITY : BookRecommendations.similarity(vector, book);
-            int lexical = matches.stream().mapToInt(Evidence::weight).sum();
-            // A narrower term must appear in a catalog field even if the direction vector is strong.
-            if (proof.isEmpty() || !candidate.literal() && proof.size() < 2 && semantic < threshold
-                    || proof.size() == 1 && (lexical < 3 || semantic < threshold - 0.08)) continue;
-            var excerpt = matches.stream().filter(e -> e.text() != null).max(Comparator.comparingInt(Evidence::weight));
-            String label = evidence(book, normalize(direction.label())).weight() > 0 ? direction.label() : proof.get(0);
-            var match = new BookRecommendations.Match(book, Double.isFinite(semantic) ? semantic : candidate.score(),
-                    label, excerpt.map(Evidence::field).orElse(null), excerpt.map(Evidence::text).orElse(null));
-            candidates.add(new EvidenceMatch(match, lexical, semantic, proof));
-        }
-        var fused = new HashMap<Long, Double>();
-        fuse(candidates.stream().sorted(Comparator.comparingInt(EvidenceMatch::lexical).reversed()
-                .thenComparing(Comparator.comparingDouble(EvidenceMatch::semantic).reversed())
-                .thenComparingLong(e -> e.match().book().bookId())).limit(POOL_PER_CHANNEL).toList(), fused);
-        fuse(candidates.stream().filter(e -> e.semantic() >= threshold)
-                .sorted(Comparator.comparingDouble(EvidenceMatch::semantic).reversed()
-                        .thenComparingLong(e -> e.match().book().bookId())).limit(POOL_PER_CHANNEL).toList(), fused);
-        return candidates.stream().filter(e -> fused.containsKey(e.match().book().bookId()))
-                .map(e -> new Hit(e.match(), fused.get(e.match().book().bookId()), e.terms()))
-                .sorted(Comparator.comparingDouble(Hit::rank).reversed()
-                        .thenComparingLong(hit -> hit.match().book().bookId())).toList();
-    }
-
     private static List<BookRecommendations.Match> localDirections(List<Rooted> ranked, Intent intent) {
         var picked = new ArrayList<BookRecommendations.Match>();
-        var coverage = new ArrayList<List<String>>();
+        var unlabelled = new ArrayList<BookRecommendations.Match>();
         var remaining = new ArrayList<>(ranked);
         while (!remaining.isEmpty() && picked.size() < BookRecommendations.RESULT_LIMIT) {
             var best = remaining.stream().max(Comparator.comparingDouble(root ->
                     root.relevance() - 0.15 * Math.max(0, overlap(root.book(), picked) - 0.50))).orElseThrow();
             remaining.remove(best);
             var book = best.book();
-            var label = tocTerms(book, intent.topic()).stream().filter(term -> !similarDirection(List.of(term), coverage))
-                    .findFirst().orElse(null);
-            if (label == null) {
-                picked.add(new BookRecommendations.Match(book, best.score()));
-            } else {
-                picked.add(new BookRecommendations.Match(book, best.score(), label, BookRecommendations.EvidenceField.TOC_SUMMARY,
-                        matchingClause(book.tocSummary(), normalize(label))));
-                coverage.add(List.of(label));
-            }
+            var labels = tocTerms(book, intent.topic());
+            if (labels.isEmpty()) unlabelled.add(new BookRecommendations.Match(book, best.score()));
+            labels.stream().map(label -> new BookRecommendations.Match(book, best.score(), label,
+                            BookRecommendations.EvidenceField.TOC_SUMMARY, label))
+                    .filter(match -> picked.stream().noneMatch(existing -> sameDirection(intent.topic(), existing, match)))
+                    .findFirst().ifPresent(picked::add);
         }
-        return picked;
+        return picked.isEmpty() ? unlabelled.stream().limit(BookRecommendations.RESULT_LIMIT).toList() : List.copyOf(picked);
     }
 
     private static double overlap(BookEmbeddings.IndexedBook book, List<BookRecommendations.Match> selected) {
@@ -401,14 +477,24 @@ final class CatalogDiscovery {
                 .distinct().limit(8).toList();
     }
 
-    private static boolean similarDirection(List<String> terms, List<List<String>> selectedTerms) {
-        var keys = terms.stream().map(CatalogDiscovery::key).filter(t -> t.length() > 1).toList();
-        return selectedTerms.stream().anyMatch(other -> other.stream().map(CatalogDiscovery::key)
-                .filter(t -> t.length() > 1).anyMatch(t -> keys.stream().anyMatch(k -> t.contains(k) || k.contains(t))));
+    private static boolean sameDirection(String topic, BookRecommendations.Match first, BookRecommendations.Match second) {
+        if (first.book().bookId() == second.book().bookId()) return true;
+        if (first.direction() == null || second.direction() == null) return false;
+        String a = key(first.direction());
+        String b = key(second.direction());
+        if (a.contains(b) || b.contains(a)) return true;
+        double related = BookRecommendations.similarity(BookEmbeddings.decode(first.book().embedding()), second.book());
+        return related >= DUPLICATE_BOOK_SIMILARITY
+                && sharedTerms(directionContent(second.book()), anchorTerms(first.book(), terms(topic))) >= 3;
     }
 
-    private static void fuse(List<EvidenceMatch> channel, HashMap<Long, Double> ranks) {
-        for (int i = 0; i < channel.size(); i++) ranks.merge(channel.get(i).match().book().bookId(), 1.0 / (10 + i), Double::sum);
+    private static String directionContent(BookText book) {
+        return normalize(book.title() + "\n" + subjectDescription(book) + "\n"
+                + java.util.Objects.toString(book.tocSummary(), ""));
+    }
+
+    private static int topicTermsInContent(String content, String topic) {
+        return (int) terms(topic).stream().filter(content::contains).count();
     }
 
     private static List<BookRecommendations.Match> lexicalRescue(String query, float[] original,
@@ -431,23 +517,6 @@ final class CatalogDiscovery {
         }).filter(java.util.Objects::nonNull).sorted(Comparator.comparingInt(EvidenceMatch::lexical).reversed()
                 .thenComparing(Comparator.comparingDouble(EvidenceMatch::semantic).reversed())
                 .thenComparingLong(e -> e.match().book().bookId())).limit(POOL_PER_CHANNEL).map(EvidenceMatch::match).toList();
-    }
-
-    private static List<RecommendationQueryPlanner.Direction> directions(String query, String topic,
-                                                                          List<RecommendationQueryPlanner.Direction> proposed) {
-        if (proposed == null || proposed.size() > MAX_DIRECTIONS) return List.of();
-        var labels = new HashSet<String>();
-        var queries = new HashSet<String>();
-        queries.add(key(query));
-        var out = new ArrayList<RecommendationQueryPlanner.Direction>();
-        for (var d : proposed) {
-            if (d == null || !safe(d.label(), 20) || !safe(d.query(), 100) || d.keywords() == null || d.keywords().size() > 4) continue;
-            var terms = d.keywords().stream().filter(t -> safe(t, 24)).map(CatalogDiscovery::normalize).distinct()
-                    .filter(t -> t.length() >= 2 && !GENERIC.contains(t) && !key(t).equals(key(topic))).toList();
-            if (terms.isEmpty() || !labels.add(key(d.label())) || !queries.add(key(d.query()))) continue;
-            out.add(new RecommendationQueryPlanner.Direction(d.label().strip(), d.query().strip(), terms));
-        }
-        return out;
     }
 
     private static boolean safe(String value, int max) {
@@ -504,8 +573,7 @@ final class CatalogDiscovery {
     }
 
     private static Set<String> anchorTerms(BookText book, Set<String> queryTerms) {
-        var content = terms(book.title() + "\n" + subjectDescription(book) + "\n"
-                + java.util.Objects.toString(book.tocSummary(), ""));
+        var content = terms(directionContent(book));
         content.removeAll(queryTerms);
         return content;
     }
@@ -527,6 +595,11 @@ final class CatalogDiscovery {
         if (matchingClause(book.tocSummary(), topic) != null) return 3;
         String description = subjectDescription(book);
         if (matchingClause(description, topic) != null) return 2;
+        var period = PERIOD_HISTORY.matcher(topic);
+        if (period.matches() && List.of("代", "朝", "时期", "时代").stream()
+                .map(suffix -> period.group(1) + suffix).anyMatch(name ->
+                        matchingClause(book.title(), name) != null || matchingClause(book.tocSummary(), name) != null
+                                || matchingClause(description, name) != null)) return 2;
         if (topic.matches("\\p{IsHan}{2,7}学")) {
             String stem = topic.substring(0, topic.length() - 1);
             if (matchingClause(book.title(), stem) != null || matchingClause(book.tocSummary(), stem) != null
@@ -538,11 +611,8 @@ final class CatalogDiscovery {
     record Intent(String topic, boolean advanced, boolean clarify, boolean explicitDirections) {}
     private record Evidence(int weight, BookRecommendations.EvidenceField field, String text) {}
     private record Rooted(BookEmbeddings.IndexedBook book, double score, int evidence, double neighbor) {
-        boolean literal() { return evidence > 0; }
-
         double relevance() { return score + 0.012 * evidence + 0.20 * Math.max(0, neighbor - 0.40); }
     }
     private record Anchor(long id, long category, float[] vector, Set<String> terms) {}
     private record EvidenceMatch(BookRecommendations.Match match, int lexical, double semantic, List<String> terms) {}
-    private record Hit(BookRecommendations.Match match, double rank, List<String> terms) {}
 }

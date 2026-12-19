@@ -154,6 +154,12 @@ class BookRecommendations {
         if (direction != null) {
             var scoped = parentVector == null ? candidates
                     : CatalogDiscovery.focusedScope(intent, parentVector, topicVector, candidates, minSimilarity);
+            if (representative != null && scoped.stream().noneMatch(book -> book.bookId() == representative)) {
+                var withRepresentative = new ArrayList<>(scoped);
+                candidates.stream().filter(book -> book.bookId() == representative).findFirst()
+                        .ifPresent(withRepresentative::add);
+                scoped = withRepresentative;
+            }
             var matches = CatalogDiscovery.focusedMatches(direction, queryVector, scoped, representative);
             return Result.of(currentMatches(profile, categoryId, availableOnly, matches).stream()
                     .limit(RESULT_LIMIT).map(Item::retrieved).toList());
