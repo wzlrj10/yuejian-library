@@ -45,4 +45,8 @@ npm run dev
 
 运行 `mvn -f backend/pom.xml test` 执行后端测试，运行 `npm --prefix frontend run build` 构建前端。GitHub Actions 会执行这两项检查。
 
-项目代码采用 [MIT 许可证](LICENSE)。第三方素材及其原有许可见[素材来源](docs/assets.md)。
+## 许可证
+
+本项目中由项目作者拥有授权权利的代码和项目文档采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)。第三方素材及其原有许可见[素材来源](docs/assets.md)。
+
+此前已按 MIT 发布的版本仍可依照当时附带的 [MIT 许可](https://github.com/wzlrj10/yuejian-library/blob/70609ed612f19639c9443d7f7864157c4980c018/LICENSE) 使用。
