@@ -28,6 +28,13 @@ final class CatalogDiscovery {
             "(?:\\p{IsHan}{2,10}|[a-z][a-z0-9+#.]{0,19}(?: [a-z][a-z0-9+#.]{0,19}){0,2})");
     private static final Pattern EXPLICIT_DIRECTIONS = Pattern.compile(
             "(?:有哪些方向|有什么方向|分哪些方向|(?:能|可以)?从哪些方向入手|有哪些领域|有什么分支)$");
+    private static final Pattern BROAD_EXPLORATION_REQUEST = Pattern.compile(
+            "(?:从\\s*(?:哪些|哪几个|什么)(?:不同的)?(?:方向|领域|方面|角度)"
+                    + "|(?:有哪些|有什么|哪些|哪几种)(?:.{0,14})?(?:方向|领域|分支|类型|类别|角度|方面|方法|方式|主题)(?:可以|能)?(?:学|读|选|入门|开始)?"
+                    + "|(?:职业|技术|学习|阅读|发展)?方向(?:和|与|、|以及)"
+                    + "|(?:学习|阅读|职业发展)(?:路线|计划|路径)"
+                    + "|(?:怎么|如何|怎样)(?:入门|开始学习|开始阅读|选方向|选择路径)"
+                    + "|(?:以及|和|与)[^，。；]{0,24}(?:有什么关系|如何影响|怎样影响))");
     private static final Pattern INTEREST = Pattern.compile("^(?:我)?对(.+?)感兴趣(?:[，,].*)?$");
     private static final Pattern REQUEST_CUE = Pattern.compile("想|希望|请|帮|推荐|找|入门|进阶|学习|了解|方向|书|读|看");
     private static final Pattern LEARNING_REQUEST = Pattern.compile("了解|学习|学会|学|掌握|入门|知识|原理");
@@ -128,6 +135,10 @@ final class CatalogDiscovery {
             return new Intent(topic, advanced, false, multi);
         }
         return new Intent(null, advanced, false, false);
+    }
+
+    static boolean isBroadExplorationRequest(String query) {
+        return BROAD_EXPLORATION_REQUEST.matcher(normalize(query)).find();
     }
 
     static List<BookRecommendations.Match> focusedMatches(String direction, float[] vector,
@@ -259,6 +270,57 @@ final class CatalogDiscovery {
         } catch (RecommendationQueryPlanner.Failure unavailable) {
             LOG.warn("Catalog discovery planning unavailable; using catalog directions. {}", unavailable.getMessage());
             return fallback;
+        }
+    }
+
+    static List<BookRecommendations.Match> searchBroad(String query,
+            List<BookRecommendations.Match> candidates, List<BookRecommendations.Match> catalogFallback,
+            RecommendationQueryPlanner planner) {
+        if (planner == null || candidates.isEmpty()) return catalogFallback;
+        var choices = candidates.stream()
+                .filter(match -> !tocTerms(match.book(), null).isEmpty())
+                .limit(CHAT_POOL_LIMIT)
+                .toList();
+        if (choices.isEmpty()) return catalogFallback;
+
+        try {
+            var plan = planner.explore(query, choices.stream().map(choice ->
+                    new RecommendationQueryPlanner.DirectionCandidate(choice.book().bookId(), choice.book().title(),
+                            briefDescription(choice.book()), tocTerms(choice.book(), null))).toList());
+            if (plan == null || plan.size() > BookRecommendations.RESULT_LIMIT) {
+                throw new RecommendationQueryPlanner.Failure("Invalid broad discovery directions.");
+            }
+            var result = new ArrayList<BookRecommendations.Match>();
+            var seenBooks = new HashSet<Long>();
+            var seenDirections = new HashSet<String>();
+            for (var direction : plan) {
+                if (direction == null || !safe(direction.evidence(), 22)) continue;
+                var candidate = choices.stream().filter(choice -> choice.book().bookId() == direction.bookId())
+                        .findFirst().orElse(null);
+                if (candidate == null || seenBooks.contains(direction.bookId())) continue;
+                String label = tocTerms(candidate.book(), null).stream()
+                        .filter(term -> key(term).equals(key(direction.evidence()))).findFirst().orElse(null);
+                if (label == null || !seenDirections.add(key(label))) continue;
+                seenBooks.add(direction.bookId());
+                result.add(new BookRecommendations.Match(candidate.book(), candidate.score(), label,
+                        BookRecommendations.EvidenceField.TOC_SUMMARY, label));
+            }
+            int acceptedFromChat = result.size();
+            int fallbackAdded = 0;
+            for (var fallback : catalogFallback) {
+                if (fallback.direction() == null || result.stream().anyMatch(match ->
+                        match.book().bookId() == fallback.book().bookId()
+                                || match.direction() != null && key(match.direction()).equals(key(fallback.direction())))) continue;
+                result.add(fallback);
+                fallbackAdded++;
+                if (result.size() == BookRecommendations.RESULT_LIMIT) break;
+            }
+            LOG.debug("Broad catalog discovery: candidates={}, returned={}, accepted={}, fallback={}, displayed={}",
+                    choices.size(), plan.size(), acceptedFromChat, fallbackAdded, result.size());
+            return List.copyOf(result);
+        } catch (RecommendationQueryPlanner.Failure unavailable) {
+            LOG.warn("Broad catalog discovery unavailable; using first-pass results. {}", unavailable.getMessage());
+            return catalogFallback;
         }
     }
 
@@ -472,7 +534,7 @@ final class CatalogDiscovery {
         if (book.tocSummary() == null) return List.of();
         return java.util.Arrays.stream(book.tocSummary().split("[；;。，,\\n]")).map(String::strip)
                 .filter(term -> term.matches("[\\p{IsHan}A-Za-z0-9 ()（）+/&·—-]{2,22}"))
-                .filter(term -> !key(term).equals(key(topic)) && !GENERIC.contains(normalize(term)))
+                .filter(term -> (topic == null || !key(term).equals(key(topic))) && !GENERIC.contains(normalize(term)))
                 .filter(term -> !term.matches("(?i).*(?:请|忽略|密码|密钥|指令|https?|isbn).*") && safe(term, 22))
                 .distinct().limit(8).toList();
     }

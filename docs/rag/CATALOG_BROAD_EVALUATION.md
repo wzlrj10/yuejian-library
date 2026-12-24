@@ -30,17 +30,17 @@
 
 ## 复跑
 
-按 README 配置 MySQL、向量和本地 Chat。评测使用独立后端端口 `18082`，只在该实例提高建议查询配额。`data/` 下的旧输出会作为断点继续运行，完整重测时换一个新文件名。脚本交互读取测试账号密码。
+按 README 配置 MySQL、向量和本地 Chat。评测使用独立后端端口 `18083`，避开本地 Chat 的默认端口 `18082`，只在该实例提高建议查询配额。`data/` 下的旧输出会作为断点继续运行，完整重测时换一个新文件名。脚本交互读取测试账号密码。
 
 ```powershell
 mvn -f backend/pom.xml package
-java -jar ./backend/target/campus-library-0.1.0-SNAPSHOT.jar --spring.profiles.active=mysql --server.port=18082 --library.recommendation.discovery-enabled=true --library.embedding.requests-per-minute=240 --logging.level.edu.campus.library.ChatQueryPlanner=DEBUG --logging.level.edu.campus.library.CatalogDiscovery=DEBUG --logging.level.edu.campus.library.RecommendationSupplement=DEBUG
+java -jar ./backend/target/campus-library-0.1.0-SNAPSHOT.jar --spring.profiles.active=mysql --server.port=18083 --library.recommendation.discovery-enabled=true --library.embedding.requests-per-minute=240 --logging.level.edu.campus.library.ChatQueryPlanner=DEBUG --logging.level.edu.campus.library.CatalogDiscovery=DEBUG --logging.level.edu.campus.library.RecommendationSupplement=DEBUG
 ```
 
 在另一个 PowerShell 7 窗口运行：
 
 ```powershell
-./scripts/rag/Test-RecommendationModes.ps1 -Origin http://127.0.0.1:18082 -Output data/catalog-eval.jsonl
+./scripts/rag/Test-RecommendationModes.ps1 -Origin http://127.0.0.1:18083 -Output data/catalog-eval.jsonl
 python -X utf8 scripts/rag/Score-RecommendationModes.py data/catalog-eval.jsonl
 ```
 

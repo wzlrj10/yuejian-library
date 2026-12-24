@@ -246,6 +246,46 @@ class BookRecommendationsTest {
     }
 
     @Test
+    @WithMockUser(username = "broad-multigoal", roles = "STUDENT")
+    void chatAssistedBroadSearchExpandsCandidatesAcrossEveryRequestedGoal() throws Exception {
+        long tech = catalog.createCategory(actorId, new CategoryInput("职业与技术", 0)).id();
+        var career = add(tech, "职业方向参考", "介绍行业方向和岗位职责。", "行业方向；岗位职责", 1, BookStatus.ACTIVE);
+        var interview = add(tech, "技术面试准备", "介绍算法题目与技术面试。", "技术面试；算法题目", 1, BookStatus.ACTIVE);
+        var unrelated = add(tech, "小说阅读", "介绍人物关系和叙事结构。", "人物关系；叙事结构", 1, BookStatus.ACTIVE);
+        when(client.embed(anyList(), eq(DOCUMENT))).thenAnswer(invocation -> {
+            List<String> texts = invocation.getArgument(0);
+            return texts.stream().map(text -> text.contains(career.title()) ? new float[]{1, 0}
+                    : text.contains(interview.title()) ? new float[]{0, 1} : new float[]{0.8f, 0.6f}).toList();
+        });
+        assertThat(index.refresh(client).saved()).isEqualTo(3);
+
+        String query = "准备第一次找技术实习，想同时了解职业方向和技术面试该怎么准备。";
+        var expandedQueries = List.of("职业方向 行业岗位", "技术面试 算法题目");
+        when(client.embed(List.of(query), QUERY)).thenReturn(List.of(new float[]{1, 0}));
+        when(client.embed(expandedQueries, QUERY)).thenReturn(List.of(new float[]{1, 0}, new float[]{0, 1}));
+        when(planner.expand(query)).thenReturn(expandedQueries);
+        when(planner.explore(eq(query), anyList())).thenReturn(List.of(
+                new RecommendationQueryPlanner.Direction(career.id(), "行业方向"),
+                new RecommendationQueryPlanner.Direction(interview.id(), "技术面试"),
+                new RecommendationQueryPlanner.Direction(unrelated.id(), "职业发展")));
+
+        search("{\"query\":\"" + query + "\",\"mode\":\"VECTOR_ONLY\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mode").value("VECTOR_ONLY"))
+                .andExpect(jsonPath("$.matchMode").value("SEMANTIC"));
+        verifyNoInteractions(planner);
+
+        search("{\"query\":\"" + query + "\",\"mode\":\"CHAT_ASSISTED\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mode").value("CHAT_ASSISTED"))
+                .andExpect(jsonPath("$.matchMode").value("DISCOVERY"))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].bookId").value(career.id()))
+                .andExpect(jsonPath("$.items[0].direction").value("行业方向"))
+                .andExpect(jsonPath("$.items[1].bookId").value(interview.id()))
+                .andExpect(jsonPath("$.items[1].direction").value("技术面试"));
+        verify(client).embed(expandedQueries, QUERY);
+    }
+
+    @Test
     void relatedBooksMentionedByTitleStillUseSemanticSearch() throws Exception {
         long literature = catalog.createCategory(actorId, new CategoryInput("文学", 0)).id();
         var reference = add(literature, "边城", "乡村故事", null, 1, BookStatus.ACTIVE);

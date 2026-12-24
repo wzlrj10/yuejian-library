@@ -3,6 +3,7 @@ package edu.campus.library;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -19,6 +20,42 @@ final class RecommendationSupplement {
     private static final Logger LOG = LoggerFactory.getLogger(RecommendationSupplement.class);
 
     private RecommendationSupplement() {}
+
+    static List<BookRecommendations.Match> discoveryCandidates(String query,
+            List<BookRecommendations.Match> baseline, List<BookEmbeddings.IndexedBook> scoped,
+            RecommendationQueryPlanner planner, QwenEmbeddingClient client, double threshold) {
+        if (scoped.isEmpty()) return baseline;
+
+        long started = System.nanoTime();
+        try {
+            var terms = usableTerms(query, planner.expand(query));
+            if (terms.isEmpty()) return baseline;
+            var vectors = client.embed(terms, QwenEmbeddingClient.TextType.QUERY);
+            var lists = new ArrayList<List<BookRecommendations.Match>>(vectors.size());
+            for (float[] vector : vectors) lists.add(BookRecommendations.rank(vector, scoped, threshold));
+
+            var candidates = new LinkedHashMap<Long, BookRecommendations.Match>();
+            baseline.forEach(match -> candidates.putIfAbsent(match.book().bookId(), match));
+            for (int rank = 0; rank < BookRecommendations.CANDIDATE_LIMIT && candidates.size() < 20; rank++) {
+                for (var list : lists) {
+                    if (rank >= list.size()) continue;
+                    var match = list.get(rank);
+                    candidates.putIfAbsent(match.book().bookId(), match);
+                    if (candidates.size() == 20) break;
+                }
+            }
+            LOG.debug("Recommendation discovery candidates: terms={}, candidates={}, elapsedMs={}",
+                    terms.size(), candidates.size(), (System.nanoTime() - started) / 1_000_000);
+            return List.copyOf(candidates.values());
+        } catch (RecommendationQueryPlanner.Failure | QwenEmbeddingClient.Failure failure) {
+            LOG.warn("Recommendation discovery expansion unavailable; using first-pass results.");
+            return baseline;
+        } catch (ApiFailure failure) {
+            if (!"RAG_MODEL_UNAVAILABLE".equals(failure.code)) throw failure;
+            LOG.warn("Recommendation discovery embedding unusable; using first-pass results.");
+            return baseline;
+        }
+    }
 
     static List<BookRecommendations.Match> refine(String query, float[] originalVector, List<BookRecommendations.Match> baseline,
             List<BookEmbeddings.IndexedBook> scoped, RecommendationQueryPlanner planner,

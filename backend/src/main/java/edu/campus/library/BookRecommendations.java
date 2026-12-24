@@ -111,6 +111,8 @@ class BookRecommendations {
         if (intent != null && intent.clarify()) return Result.of(MatchMode.CLARIFY, List.of());
 
         var planner = mode == Mode.VECTOR_ONLY ? null : planners.getIfAvailable();
+        boolean broadDiscovery = mode == Mode.CHAT_ASSISTED && planner != null
+                && CatalogDiscovery.isBroadExplorationRequest(query);
         if (chatOnly) {
             if (planner == null) throw ChatCatalogRecommendations.unavailable();
             rateLimit.charge(principal.getName());
@@ -130,16 +132,17 @@ class BookRecommendations {
         }
 
         rateLimit.charge(principal.getName());
+        final var retrievalIntent = intent;
         // Apply explicit topic requirements before Top-K so a false positive cannot occupy a slot.
         var candidates = embeddings.candidates(profile, categoryId, availableOnly).stream()
                 .filter(RecommendationTopic.evidenceFor(query))
-                .filter(book -> intent == null || CatalogDiscovery.permits(query, intent, book))
+                .filter(book -> retrievalIntent == null || CatalogDiscovery.permits(query, retrievalIntent, book))
                 .toList();
         float[] queryVector;
         float[] topicVector = null;
         float[] parentVector = null;
         try {
-            String topic = intent == null ? null : intent.topic();
+            String topic = retrievalIntent == null ? null : retrievalIntent.topic();
             boolean useParent = direction != null && topic != null;
             var texts = new ArrayList<>(List.of(query));
             if (useParent) texts.add(parent);
@@ -153,7 +156,7 @@ class BookRecommendations {
         }
         if (direction != null) {
             var scoped = parentVector == null ? candidates
-                    : CatalogDiscovery.focusedScope(intent, parentVector, topicVector, candidates, minSimilarity);
+                    : CatalogDiscovery.focusedScope(retrievalIntent, parentVector, topicVector, candidates, minSimilarity);
             if (representative != null && scoped.stream().noneMatch(book -> book.bookId() == representative)) {
                 var withRepresentative = new ArrayList<>(scoped);
                 candidates.stream().filter(book -> book.bookId() == representative).findFirst()
@@ -165,20 +168,37 @@ class BookRecommendations {
                     .limit(RESULT_LIMIT).map(Item::retrieved).toList());
         }
         var matches = rank(queryVector, candidates, minSimilarity);
-        if (intent != null) {
-            matches = CatalogDiscovery.search(query, intent, queryVector, topicVector, matches, candidates, planner, client, minSimilarity);
+        if (broadDiscovery) {
+            var expanded = RecommendationSupplement.discoveryCandidates(
+                    query, matches, candidates, planner, client, minSimilarity);
+            var catalogFallback = retrievalIntent != null && retrievalIntent.topic() != null
+                    ? CatalogDiscovery.search(query, retrievalIntent, queryVector, topicVector, matches, candidates,
+                            null, client, minSimilarity)
+                    : List.<Match>of();
+            var discovered = CatalogDiscovery.searchBroad(query, expanded, catalogFallback, planner);
+            if (!discovered.isEmpty()) {
+                var current = currentMatches(profile, categoryId, availableOnly, discovered);
+                if (!current.isEmpty()) {
+                    return Result.of(MatchMode.DISCOVERY,
+                            current.stream().limit(RESULT_LIMIT).map(Item::retrieved).toList());
+                }
+            }
+        }
+        if (retrievalIntent != null) {
+            matches = CatalogDiscovery.search(query, retrievalIntent, queryVector, topicVector, matches, candidates,
+                    broadDiscovery ? null : planner, client, minSimilarity);
             matches = currentMatches(profile, categoryId, availableOnly, matches);
-        } else if (planner != null && (matches.isEmpty() || RecommendationTopic.wantsAdvanced(query))) {
+        } else if (!broadDiscovery && planner != null && (matches.isEmpty() || RecommendationTopic.wantsAdvanced(query))) {
             var scoped = candidates.stream().filter(RecommendationTopic.supplementalScope(query)).toList();
             var refined = RecommendationSupplement.refine(query, queryVector, matches, scoped, planner, client, minSimilarity);
             if (refined != matches) {
                 matches = currentMatches(profile, categoryId, availableOnly, refined);
             }
         }
+        matches = CatalogDiscovery.requireConcreteEvidence(query, matches);
         if (matches.stream().anyMatch(match -> match.direction() != null)) {
             return Result.of(MatchMode.DISCOVERY, matches.stream().limit(RESULT_LIMIT).map(Item::retrieved).toList());
         }
-        matches = CatalogDiscovery.requireConcreteEvidence(query, matches);
         var generator = mode == Mode.VECTOR_ONLY ? null : generators.getIfAvailable();
         if (matches.isEmpty() || generator == null) {
             return Result.of(matches.stream().limit(RESULT_LIMIT).map(Item::retrieved).toList());

@@ -25,6 +25,25 @@ class CatalogDiscoveryTest {
     }
 
     @Test
+    void recognizesLongExplorationRequestsWithoutTreatingSpecificTasksAsBroad() {
+        for (String query : List.of(
+                "想从绘画作品开始理解不同艺术风格和审美变化，可以从哪些方向读？",
+                "最近想读一些篇幅不长、可以分次读的中文作品，有哪些不同类型可以选？",
+                "新闻里的统计图和平均数有时让人困惑，我想学会判断数据有没有误导，可以从哪几个方向入门？",
+                "我想了解世界不同地区如何交流、迁徙和互相影响，历史可以从哪些角度读？",
+                "我想理解广告和群体影响为什么会改变人的判断，有哪些心理学阅读方向？",
+                "作为大学生，我想了解日常消费、储蓄和市场定价背后的经济学思路，可以怎么入门？",
+                "我要做课程汇报，想把主要观点和材料组织得更清楚，有哪些表达与写作方法可以学？",
+                "我刚开始跑步，想了解怎样坚持运动，以及跑步和身体、情绪有什么关系。",
+                "准备第一次找技术实习，想同时了解职业方向和技术面试该怎么准备。")) {
+            assertThat(CatalogDiscovery.isBroadExplorationRequest(query)).as(query).isTrue();
+        }
+        assertThat(CatalogDiscovery.isBroadExplorationRequest("我已经会写 Java，想学线程池、锁和 Java 内存模型，有什么进阶书？"))
+                .isFalse();
+        assertThat(CatalogDiscovery.isBroadExplorationRequest("想学运动摄影怎么把人拍清楚")).isFalse();
+    }
+
+    @Test
     void anUnlistedTopicDiscoversRelatedBooksAndClicksRequireCatalogEvidence() {
         String question = "想了解冷原子相关的知识";
         var topic = CatalogDiscovery.intent(question);
@@ -85,6 +104,40 @@ class CatalogDiscoveryTest {
         assertThat(results).extracting(BookRecommendations.Match::direction).containsExactly("观看伦理", "取景");
         assertThat(results.get(1).evidence()).isEqualTo("取景");
         verifyNoInteractions(client);
+    }
+
+    @Test
+    void broadDiscoveryAcceptsOnlyAnExactCatalogChapterFromAnExpandedCandidate() {
+        String query = "准备第一次找技术实习，想同时了解职业方向和技术面试该怎么准备。";
+        var career = new BookRecommendations.Match(
+                book(1, "认识职业选择", "介绍职业规划。", "行业方向；岗位职责", 0.8f), 0.8);
+        var interview = new BookRecommendations.Match(
+                book(2, "技术面试准备", "介绍技术岗位面试。", "技术面试；算法题目", 0.7f), 0.7);
+        var unrelated = new BookRecommendations.Match(
+                book(3, "小说阅读", "介绍小说阅读。", "人物关系；叙事结构", 0.9f), 0.9);
+        var planner = mock(RecommendationQueryPlanner.class);
+        when(planner.explore(eq(query), anyList())).thenReturn(List.of(
+                new RecommendationQueryPlanner.Direction(1L, "行业方向"),
+                new RecommendationQueryPlanner.Direction(2L, "技术面试"),
+                new RecommendationQueryPlanner.Direction(999L, "算法题目"))).thenReturn(List.of(
+                new RecommendationQueryPlanner.Direction(1L, "行业方向"),
+                new RecommendationQueryPlanner.Direction(2L, "技术面试准备")));
+
+        var result = CatalogDiscovery.searchBroad(query, List.of(career, interview, unrelated), List.of(), planner);
+        var forged = CatalogDiscovery.searchBroad(query, List.of(career, interview, unrelated), List.of(), planner);
+
+        assertThat(result).extracting(match -> match.book().bookId()).containsExactly(1L, 2L);
+        assertThat(result).extracting(BookRecommendations.Match::direction).containsExactly("行业方向", "技术面试");
+        assertThat(result).allMatch(match -> match.field() == BookRecommendations.EvidenceField.TOC_SUMMARY);
+        assertThat(forged).extracting(match -> match.book().bookId()).containsExactly(1L);
+
+        var oneDirectionPlanner = mock(RecommendationQueryPlanner.class);
+        when(oneDirectionPlanner.explore(eq(query), anyList()))
+                .thenReturn(List.of(new RecommendationQueryPlanner.Direction(1L, "行业方向")));
+        var filled = CatalogDiscovery.searchBroad(query, List.of(career, interview),
+                List.of(new BookRecommendations.Match(interview.book(), interview.score(), "技术面试",
+                        BookRecommendations.EvidenceField.TOC_SUMMARY, "技术面试")), oneDirectionPlanner);
+        assertThat(filled).extracting(BookRecommendations.Match::direction).containsExactly("行业方向", "技术面试");
     }
 
     @Test

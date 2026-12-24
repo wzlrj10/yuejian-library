@@ -15,3 +15,7 @@
 *.docx
 .env.*
 !.env.example
+
+# Local training report and its export tools
+/docs/training/
+/scripts/report/

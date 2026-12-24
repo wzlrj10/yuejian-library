@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$ModelRoot = 'D:\LocalModels',
-    [ValidateRange(1024, 65535)][int]$Port = 18081,
+    [ValidateRange(1024, 65535)][int]$Port = 18082,
     [ValidateRange(1, 86400)][int]$IdleSeconds = 60,
     [ValidateRange(1, 2147483647)][int]$BackendProcessId
 )
